@@ -3,12 +3,12 @@ Bonito nn modules.
 """
 
 from collections import OrderedDict
-
+import sys
 import torch
 from torch.nn import Module
 from torch.nn.init import orthogonal_
 from torch.nn.utils.fusion import fuse_conv_bn_eval
-
+from flashrnn import flashrnn
 
 layers = {}
 
@@ -359,11 +359,32 @@ class RNNWrapper(Module):
             raise Exception("'reverse' and 'bidirectional' should not both be set to True")
         self.reverse = reverse
         self.rnn = rnn_type(*args, bidirectional=bidirectional, **kwargs)
+        # self.rnn = rnn_type(*args, bidirectional=bidirectional, batch_first=True, **kwargs)
         self.init_orthogonal(orthogonal_weight_init)
         self.init_biases()
         if disable_state_bias: self.disable_state_bias()
 
     def forward(self, x):
+        # if self.reverse: x = x.flip(1)
+        # hidden_dim = self.rnn.hidden_size
+        # B, S, _ = x.shape
+        # W = self.rnn.weight_ih_l0.reshape(4*hidden_dim, -1)
+        # R = self.rnn.weight_hh_l0.reshape(4*hidden_dim, hidden_dim)
+        # bi = self.rnn.bias_ih_l0.reshape(4*hidden_dim)
+        # b = self.rnn.bias_hh_l0.reshape(4*hidden_dim)
+
+        # x = x @ W.t() + bi
+        # # y, h = self.rnn(x)
+        # y = flashrnn(
+        #     x.view(B, S, 4, 1, hidden_dim),
+        #     R.view(4, 1, hidden_dim, hidden_dim),
+        #     b.view(4, 1, hidden_dim),
+        #     dtype="float16",
+        #     function="lstm",
+        #     backend="cuda",
+        # )[0][0].reshape(B, S, hidden_dim)
+        # if self.reverse: y = y.flip(1)
+
         if self.reverse: x = x.flip(0)
         y, h = self.rnn(x)
         if self.reverse: y = y.flip(0)

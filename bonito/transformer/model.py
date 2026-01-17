@@ -1,6 +1,11 @@
 import logging
 import types
+import os
+import sys
+import io
+from einops import rearrange, repeat
 from functools import lru_cache
+from torch.utils.cpp_extension import load
 
 logger = logging.getLogger(__name__)
 
@@ -9,7 +14,7 @@ import torch.nn.functional as F
 try:
     from flash_attn import flash_attn_qkvpacked_func
     from flash_attn.layers.rotary import RotaryEmbedding
-    from flash_attn.modules.mlp import GatedMlp
+    # from flash_attn.modules.mlp import GatedMlp
     from flash_attn.ops.triton.layer_norm import RMSNorm
 except ImportError:
     logger.warning(
@@ -38,6 +43,55 @@ def sliding_window_mask(seq_len, window, device):
     band = band.to(torch.bool).to(device)
     return band
 
+def linear_naive(x, w):
+    return x @ w
+
+cuda_gemm = load(
+    name='cuda_gemm',
+    sources=['main.cpp', 'gemm.cu'],
+    extra_include_paths=[
+        os.path.join(repo_root, 'cutlass', 'include'),
+        os.path.join(repo_root, 'cutlass', 'examples', 'common'),
+        os.path.join(repo_root, 'cutlass', 'tools', 'util', 'include'),
+    ],
+    extra_cuda_cflags=['-O2', '-use_fast_math'],
+)
+
+class GatedMlp(Module):
+    def __init__(
+        self,
+        in_features,
+        hidden_features=None,
+        out_features=None,
+        activation=F.sigmoid,
+        bias1=True,
+        bias2=True,
+        multiple_of=128,
+        return_residual=False,
+        device=None,
+        dtype=None,
+    ):
+        factory_kwargs = {"device": device, "dtype": dtype}
+        super().__init__()
+        out_features = out_features if out_features is not None else in_features
+        hidden_features = (
+            hidden_features if hidden_features is not None else int(8 * in_features / 3)
+        )
+        hidden_features = (hidden_features + multiple_of - 1) // multiple_of * multiple_of
+        self.return_residual = return_residual
+        self.fc1 = torch.nn.Linear(in_features, 2 * hidden_features, bias=bias1)
+        self.activation = activation
+        self.fc2 = torch.nn.Linear(hidden_features, out_features, bias=bias2)
+
+    def forward(self, x):
+        t = cuda_gemm(x, self.fc1.weight.t())
+        # t = self.fc1(x)
+        chunks = t.chunk(2, dim=-1)
+        y = chunks[0]
+        gate = chunks[1]
+        t = F.silu(gate).mul_(y)
+
+        return self.fc2(t)
 
 class MultiHeadAttention(Module):
     def __init__(self, d_model, nhead, qkv_bias=False, out_bias=True, rotary_dim=None, attn_window=None):
