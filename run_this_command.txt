@@ -1,6 +1,6 @@
 bonito basecaller --chunksize 10000 --batchsize 500 --overlap 150 --max-reads 20000 dna_r10.4.1_e8.2_400bps_sup@v5.0.0 /data/slow5-testdata/hg2_prom_lsk114_5khz_subsubsample/ > reads.fastq
 
-bonito basecaller --chunksize 10000 --max-reads 20000 dna_r10.4.1_e8.2_400bps_sup@v5.0.0 test > reads.fastq
+bonito basecaller --chunksize 10000 --max-reads 20000 dna_r10.4.1_e8.2_400bps_sup@v5.0.0 ../1k_pod5/ > reads.fastq
 bonito basecaller --batchsize 500 --device cuda:0 dna_r10.4.1_e8.2_400bps_fast@v5.0.0 test > reads.fastq
 bonito basecaller --device cuda:0 --chunksize 10000 --max-reads 20000 dna_r10.4.1_e8.2_400bps_fast@v5.0.0 20k_pod5 > reads.fastq
 ../slorado/scripts/calculate_basecalling_accuracy.sh /genome/hg38noAlt.idx reads.fastq
@@ -25,8 +25,11 @@ os._exit(0)
 #     o.write(f.getbuffer())
 # os._exit(0)
 
-# normal: 
+# normal 20k: 
 0.95752286218274        0.068556755582215       0.9624485       0.9867275       0.992448        23640
 
 # naive fc1 20k
 0.95747626045764        0.068796563175496       0.962483        0.986723        0.99245         23643
+
+# quantized 20k
+0.95607795840555        0.066172259203541       0.9430725       0.9886265       0.99542425      1154

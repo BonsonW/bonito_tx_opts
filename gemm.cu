@@ -43,11 +43,11 @@ constexpr int ceil_div(int a, int b) {
 }
 
 torch::Tensor forward(torch::Tensor A, torch::Tensor B) {
-    int M = A.size(0); // batch size
-    int K = A.size(1); // in features
-    int N = B.size(1); // out features
+    int M = A.size(0) * A.size(1); // batch * timestep size
+    int K = A.size(-1); // in features
+    int N = B.size(-1); // out features
 
-    torch::Tensor C = torch::empty({M, N}).cuda();
+    torch::Tensor C = torch::empty({A.size(0), A.size(1), N}).cuda();
 
     A.contiguous();
     B.contiguous();

@@ -46,9 +46,10 @@ def sliding_window_mask(seq_len, window, device):
 def linear_naive(x, w):
     return x @ w
 
+repo_root = "/data/bonwon/bonito"
 cuda_gemm = load(
     name='cuda_gemm',
-    sources=['main.cpp', 'gemm.cu'],
+    sources=['main.cpp', 'gemm_cutlass.cu'],
     extra_include_paths=[
         os.path.join(repo_root, 'cutlass', 'include'),
         os.path.join(repo_root, 'cutlass', 'examples', 'common'),
@@ -84,14 +85,21 @@ class GatedMlp(Module):
         self.fc2 = torch.nn.Linear(hidden_features, out_features, bias=bias2)
 
     def forward(self, x):
-        t = cuda_gemm(x, self.fc1.weight.t())
-        # t = self.fc1(x)
+        # sys.stderr.write(f"\n")
+        # sys.stderr.write(f"> before tensor size: {x.size()}\n")
+        # sys.stderr.write(f"> weight size: {self.fc1.weight.size()}\n")
+        # t = linear_naive(x, self.fc1.weight.t()) # tensor size: torch.Size([128, 833, 4096])
+        t = cuda_gemm.forward(self.fc1.weight.t().float().contiguous(), x.float().contiguous()).half().resize(x.size(0), x.size(1), self.fc1.weight.size(0))
+        # t = self.fc1(x) # tensor size: torch.Size([128, 833, 4096])
+        # sys.stderr.write(f"> after tensor size: {t.size()}\n")
         chunks = t.chunk(2, dim=-1)
         y = chunks[0]
         gate = chunks[1]
         t = F.silu(gate).mul_(y)
 
-        return self.fc2(t)
+        t = self.fc2(t)
+        # sys.stderr.write(f"> works yay\n")
+        return t
 
 class MultiHeadAttention(Module):
     def __init__(self, d_model, nhead, qkv_bias=False, out_bias=True, rotary_dim=None, attn_window=None):
